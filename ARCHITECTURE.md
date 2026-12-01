@@ -10,7 +10,7 @@ The goal was the strongest *working* slice of a collaborative editor in about 4â
 |---|---|---|
 | Server | Node.js + Express 4 (plain JavaScript) | Small, well understood, and a single process serves both the API and the UI. |
 | Editor | Quill 2, served from `node_modules` | Stable rich-text editor with a structured document model (Delta). Serving it ourselves means no CDN and a strict CSP. |
-| Frontend | Static HTML + vanilla JS, no build step | Three screens don't justify a framework or bundler. There's less to break on deploy, and reviewers can read it directly. |
+| Frontend | Static HTML, CSS and vanilla JS, no build step | Three screens don't justify a framework or bundler. There's less to break on deploy, and reviewers can read it directly. See [Frontend](#frontend). |
 | Database | Postgres (Neon in production), PGlite locally and in tests | One SQL dialect everywhere. PGlite is real Postgres compiled to WASM, so local setup is just `npm install` and the tests run against real Postgres semantics. |
 | Hosting | Render free web service + Neon free Postgres | Free, deployable from a Git repo, and the data outlives redeploys (Render's free disk does not). |
 
@@ -28,7 +28,7 @@ A Delta is structured data such as `{insert: "Hi", attributes: {bold: true}}`. T
 Link access still requires signing in, with any account. That keeps every edit attributable and lets the save-conflict check work per user. The link is the document URL, and since document IDs are random UUIDs it can't be guessed. Signed-out visitors are sent to sign in and then returned to the document. The return path is checked to be on the same site, which prevents open redirects. Documents opened through a link don't appear under "Shared with me"; only direct shares do.
 
 **4. Optimistic concurrency instead of real-time collaboration.**
-Each document has a `version`. A save sends the version it was based on, and the update only applies `WHERE version = $n`. A stale save gets a 409 and a clear "Load latest version" banner instead of silently overwriting someone else's work. Idle editors poll every 10 seconds to pick up other people's changes. This gives safe multi-user editing for a fraction of the cost of CRDTs or WebSockets. The trade-off is that true simultaneous typing ends in a conflict prompt, not a merge.
+Each document has a `version`. A save sends the version it was based on, and the update only applies `WHERE version = $n`. A stale save gets a 409 and a clear "Load latest version" banner instead of silently overwriting someone else's work. Idle editors pick up other people's changes through the presence heartbeat (every 1 to 4 seconds). This gives safe multi-user editing for a fraction of the cost of CRDTs or WebSockets. The trade-off is that true simultaneous typing ends in a conflict prompt, not a merge.
 
 **5. Simple, stateless auth with defense in depth.**
 Passwords are hashed with bcrypt. Sign-up enforces password rules (8+ characters, a letter, a number, a special character, no spaces), a matching confirmation and a strict email format, on both the client and the server. Sessions are a signed JWT in an `HttpOnly`, `SameSite=Lax` cookie (`Secure` in production), so they survive Render restarts without a session store. Other protections:
@@ -37,6 +37,15 @@ Passwords are hashed with bcrypt. Sign-up enforces password rules (8+ characters
 - Helmet sets a CSP of `script-src 'self'`.
 - All SQL is parameterized, and the UI renders user data with `textContent` only.
 - Errors come back as clean JSON, with no stack traces.
+
+## Frontend
+
+- **Layering.** Shared scripts load first (`icons`, `api`, `ui`, `palette`), then one script per page. They share a single `window.DocFlow` namespace. The editor keeps data concerns (`editor.js`) apart from writing tools that never talk to the server (`editor-tools.js`).
+- **Theming.** Every colour is a CSS custom property, so dark mode only redefines tokens. `theme.js` runs in `<head>` to avoid a flash of the wrong theme; it is an external file because the CSP forbids inline scripts. Printing always uses the light palette.
+- **No new runtime dependencies.** Icons are inline SVG built in JavaScript, the font is self-hosted, and menus, dialogs and the palette are built on native elements such as `<dialog>`. The `script-src 'self'` policy is unchanged.
+- **Safety.** User content reaches the DOM only through `textContent`, including dashboard thumbnails, which are rendered line by line from the stored Delta.
+- **Thumbnails.** Each preview is fetched through the existing document endpoint only when its card scrolls into view, at most four at a time, and cached until the document changes. This needed no API change, at the cost of one request per visible card. A larger library would return a short preview with the list instead.
+- **Accessibility.** The palette follows the combobox pattern, menus support arrow keys and Escape, icon buttons are labelled, and motion is disabled when the system asks for it.
 
 ## Stretch features
 
@@ -79,7 +88,7 @@ I also ran a scripted headless-browser pass (Playwright) through every UI flow, 
 
 ## Deliberately left out
 
-- **Live character-by-character co-editing** (CRDT/Yjs over WebSockets) and live cursors. This is the largest piece of work. Presence, a 4-second sync and conflict detection cover correctness for now.
+- **Live character-by-character co-editing** (CRDT/Yjs over WebSockets). This is the largest piece of work. Presence, polling sync and conflict detection cover correctness for now.
 - Comments, suggestion mode, images, tables, links, fonts and colors.
 - Email invitations and share links. Sharing requires an existing account. The share endpoint reveals whether an email has an account, which is acceptable for an internal tool and would be revisited for a public product.
 - Password reset, email verification and SSO.
@@ -89,4 +98,4 @@ I also ran a scripted headless-browser pass (Playwright) through every UI flow, 
 1. Live co-editing with Yjs + y-quill over WebSockets, which would replace polling and conflict prompts with live merging and cursors.
 2. Comments anchored to text selections.
 3. An end-to-end browser test in CI (the Playwright flow above) and a GitHub Actions workflow running `npm test`.
-4. Pagination and search on the dashboard.
+4. Pagination and full-text search on the dashboard (search currently matches titles and owner names).

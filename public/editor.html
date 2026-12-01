@@ -4,53 +4,109 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>DocFlow · Editor</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <script src="/js/theme.js"></script>
   <link rel="stylesheet" href="/vendor/quill/quill.snow.css" />
-  <link rel="stylesheet" href="/css/styles.css" />
+  <link rel="stylesheet" href="/css/base.css" />
+  <link rel="stylesheet" href="/css/editor.css" />
 </head>
-<body class="editor-page">
-  <header class="topbar">
-    <a class="brand" href="/dashboard" title="Back to documents"><span class="brand-mark">D</span></a>
-    <div class="title-wrap">
-      <input id="doc-title" class="title-input" maxlength="120" aria-label="Document title" disabled />
-      <div class="doc-subline">
-        <span id="role-badge" class="badge"></span>
-        <span id="owner-line" class="muted small"></span>
-        <span id="save-status" class="save-status" aria-live="polite"></span>
-      </div>
-    </div>
-    <div class="topbar-right">
-      <div id="presence" class="presence" aria-live="polite"></div>
-      <button id="history-btn" class="btn btn-ghost" type="button">History</button>
-      <div class="menu-wrap">
-        <button id="export-toggle" class="btn btn-ghost" type="button" aria-haspopup="menu" aria-expanded="false">Export ▾</button>
-        <div id="export-menu" class="menu" role="menu" hidden>
-          <a id="export-btn" role="menuitem" class="menu-item" href="#" download>Markdown (.md)</a>
-          <button id="export-pdf" role="menuitem" class="menu-item" type="button">PDF (print / save as PDF)</button>
+<body class="editor-page is-loading">
+  <header class="editor-chrome" id="editor-chrome">
+    <div class="editor-header">
+      <a class="brand" href="/dashboard" title="Back to documents" aria-label="Back to documents"><img src="/favicon.svg" alt="" /></a>
+      <div class="title-wrap">
+        <input id="doc-title" class="title-input" maxlength="120" aria-label="Document title" disabled />
+        <div class="doc-subline">
+          <span id="role-badge" class="badge"></span>
+          <span id="owner-line" class="muted small"></span>
+          <span id="save-status" class="save-status" aria-live="polite"></span>
         </div>
       </div>
-      <button id="share-btn" class="btn btn-primary" hidden>Share</button>
-      <div id="profile"></div>
+      <div class="header-actions">
+        <div id="presence" class="presence" aria-live="polite"></div>
+        <button id="history-btn" class="btn btn-ghost doc-only" type="button" title="Version history" aria-label="Version history"><span data-icon="history"></span><span class="label">History</span></button>
+        <button id="export-toggle" class="btn btn-ghost doc-only" type="button" aria-haspopup="menu" aria-expanded="false" title="Export" aria-label="Export"><span data-icon="download"></span><span class="label">Export</span></button>
+        <button id="share-btn" class="btn btn-primary doc-only" type="button" aria-label="Share" hidden><span data-icon="userPlus"></span><span class="label">Share</span></button>
+        <button class="icon-btn palette-button" type="button" data-open-palette title="Commands" aria-label="Open command palette"><span data-icon="command"></span></button>
+        <div id="theme-slot"></div>
+        <div id="profile"></div>
+      </div>
     </div>
+
+    <div class="toolbar-row doc-only" id="toolbar-row" hidden>
+      <div id="toolbar" class="editor-toolbar" role="toolbar" aria-label="Formatting">
+        <span class="ql-formats">
+          <button type="button" class="tool" id="undo-btn" aria-label="Undo" data-shortcut="Z"><span data-icon="undo"></span></button>
+          <button type="button" class="tool" id="redo-btn" aria-label="Redo" data-shortcut="Shift+Z"><span data-icon="redo"></span></button>
+        </span>
+        <span class="ql-formats">
+          <select class="ql-header" aria-label="Text style">
+            <option value="1"></option>
+            <option value="2"></option>
+            <option value="3"></option>
+            <option selected></option>
+          </select>
+        </span>
+        <span class="ql-formats">
+          <button type="button" class="ql-bold" aria-label="Bold" data-shortcut="B"></button>
+          <button type="button" class="ql-italic" aria-label="Italic" data-shortcut="I"></button>
+          <button type="button" class="ql-underline" aria-label="Underline" data-shortcut="U"></button>
+        </span>
+        <span class="ql-formats">
+          <button type="button" class="ql-list" value="ordered" aria-label="Numbered list"></button>
+          <button type="button" class="ql-list" value="bullet" aria-label="Bulleted list"></button>
+        </span>
+        <span class="ql-formats">
+          <button type="button" class="ql-clean" aria-label="Clear formatting"></button>
+        </span>
+      </div>
+    </div>
+
+    <div id="conflict-banner" class="banner banner-warning" hidden role="alert">
+      <span data-icon="alert"></span>
+      <span>Someone else saved this document after you opened it, so your latest changes were <strong>not</strong> saved.</span>
+      <button type="button" id="conflict-reload" class="btn btn-small btn-secondary">Load latest version</button>
+    </div>
+    <div id="readonly-banner" class="banner banner-info" hidden><span data-icon="eye"></span><span>You have view-only access to this document.</span></div>
   </header>
 
-  <div id="conflict-banner" class="banner banner-warning" hidden role="alert">
-    <span>Someone else saved this document after you opened it, so your latest changes were <strong>not</strong> saved.</span>
-    <button id="conflict-reload" class="btn btn-small btn-secondary">Load latest version</button>
-  </div>
-  <div id="readonly-banner" class="banner banner-info" hidden>You have view-only access to this document.</div>
-
-  <main class="editor-shell">
-    <div id="loading" class="muted">Loading document…</div>
-    <div id="editor"></div>
+  <main class="editor-layout">
+    <nav class="outline doc-only" id="outline" aria-label="Document outline">
+      <h3>Outline</h3>
+      <ul id="outline-list"></ul>
+    </nav>
+    <div class="editor-shell">
+      <div id="loading" class="paper-state" role="status">
+        <span class="sr-only">Loading document…</span>
+        <div class="skeleton sk-title"></div>
+        <div class="skeleton"></div>
+        <div class="skeleton sk-w80"></div>
+        <div class="skeleton sk-w60"></div>
+        <div class="skeleton sk-gap"></div>
+        <div class="skeleton sk-w80"></div>
+        <div class="skeleton"></div>
+      </div>
+      <div id="editor"></div>
+    </div>
   </main>
 
-  <dialog id="share-dialog" class="dialog">
-    <form id="share-form" class="stack" novalidate>
-      <h2>Share document</h2>
+  <aside class="statusbar doc-only" id="statusbar" aria-label="Document tools">
+    <button type="button" class="icon-btn" id="outline-toggle" aria-controls="outline" aria-label="Toggle outline" title="Toggle outline"><span data-icon="outline"></span></button>
+    <span class="stats" id="stats" aria-live="off"></span>
+    <button type="button" class="icon-btn" id="shortcuts-btn" aria-label="Keyboard shortcuts" title="Keyboard shortcuts"><span data-icon="keyboard"></span></button>
+    <button type="button" class="icon-btn" id="focus-btn" aria-pressed="false" aria-label="Focus mode" title="Focus mode"><span data-icon="maximize"></span></button>
+  </aside>
+
+  <dialog id="share-dialog" class="dialog" aria-labelledby="share-title">
+    <form id="share-form" class="dialog-body" novalidate>
+      <div class="dialog-head">
+        <h2 id="share-title">Share document</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Close"><span data-icon="x"></span></button>
+      </div>
       <p class="muted small">Give another DocFlow user access by email. Sharing an existing collaborator again updates their role.</p>
       <div class="share-row">
-        <input name="email" type="email" placeholder="name@example.com" required maxlength="254" aria-label="Email" />
-        <select name="role" aria-label="Role">
+        <input class="input" name="email" type="email" placeholder="name@example.com" required maxlength="254" aria-label="Email" />
+        <select class="select" name="role" aria-label="Role">
           <option value="editor">Can edit</option>
           <option value="viewer">View only</option>
         </select>
@@ -63,22 +119,25 @@
 
       <h3>General access</h3>
       <div class="general-access">
-        <div class="general-row">
-          <select id="link-scope" aria-label="General access">
-            <option value="restricted">Restricted</option>
-            <option value="link">Anyone with the link</option>
-          </select>
-          <select id="link-role" aria-label="Link access role" hidden>
-            <option value="viewer">View only</option>
-            <option value="editor">Can edit</option>
-          </select>
+        <span class="general-icon" id="link-icon"></span>
+        <div class="general-body">
+          <div class="general-row">
+            <select class="select" id="link-scope" aria-label="General access">
+              <option value="restricted">Restricted</option>
+              <option value="link">Anyone with the link</option>
+            </select>
+            <select class="select" id="link-role" aria-label="Link access role" hidden>
+              <option value="viewer">View only</option>
+              <option value="editor">Can edit</option>
+            </select>
+          </div>
+          <p class="muted small" id="link-help">Only people added above can open this document.</p>
         </div>
-        <p class="muted small" id="link-help">Only people added above can open this document.</p>
       </div>
 
       <div class="dialog-actions dialog-actions-split">
-        <button type="button" class="btn btn-secondary" id="copy-link">Copy link</button>
-        <button type="button" class="btn btn-primary" id="share-close">Done</button>
+        <button type="button" class="btn btn-secondary" id="copy-link"><span data-icon="link"></span><span class="label">Copy link</span></button>
+        <button type="button" class="btn btn-primary" data-close>Done</button>
       </div>
     </form>
   </dialog>
@@ -86,22 +145,64 @@
   <dialog id="history-dialog" class="dialog dialog-wide" aria-labelledby="history-title">
     <div class="history-head">
       <h2 id="history-title">Version history</h2>
-      <button type="button" class="btn btn-secondary" id="history-close">Close</button>
+      <button type="button" class="icon-btn" data-close aria-label="Close"><span data-icon="x"></span></button>
     </div>
     <div class="history-body">
       <ul id="history-list" class="history-list" aria-label="Versions"></ul>
       <section class="history-preview">
         <div class="history-preview-bar">
-          <span id="history-label" class="muted small">Select a version to preview it.</span>
-          <button type="button" class="btn btn-primary btn-small" id="history-restore" hidden>Restore this version</button>
+          <span id="history-label" class="muted small" role="status">Select a version to preview it.</span>
+          <button type="button" class="btn btn-primary btn-small" id="history-restore" hidden><span data-icon="restore"></span><span>Restore this version</span></button>
         </div>
         <div id="history-viewer"></div>
       </section>
     </div>
   </dialog>
 
+  <dialog id="shortcuts-dialog" class="dialog" aria-labelledby="shortcuts-title">
+    <div class="dialog-body">
+      <div class="dialog-head">
+        <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Close"><span data-icon="x"></span></button>
+      </div>
+      <div class="shortcut-grid">
+        <section>
+          <h3>General</h3>
+          <dl>
+            <div><dt>Command palette</dt><dd><kbd data-mod>Ctrl</kbd><kbd>K</kbd></dd></div>
+            <div><dt>Save now</dt><dd><kbd data-mod>Ctrl</kbd><kbd>S</kbd></dd></div>
+            <div><dt>Focus mode</dt><dd><kbd data-mod>Ctrl</kbd><kbd>Shift</kbd><kbd>F</kbd></dd></div>
+            <div><dt>This list</dt><dd><kbd data-mod>Ctrl</kbd><kbd>/</kbd></dd></div>
+          </dl>
+        </section>
+        <section>
+          <h3>Formatting</h3>
+          <dl>
+            <div><dt>Bold</dt><dd><kbd data-mod>Ctrl</kbd><kbd>B</kbd></dd></div>
+            <div><dt>Italic</dt><dd><kbd data-mod>Ctrl</kbd><kbd>I</kbd></dd></div>
+            <div><dt>Underline</dt><dd><kbd data-mod>Ctrl</kbd><kbd>U</kbd></dd></div>
+            <div><dt>Undo</dt><dd><kbd data-mod>Ctrl</kbd><kbd>Z</kbd></dd></div>
+          </dl>
+        </section>
+        <section>
+          <h3>While typing</h3>
+          <dl>
+            <div><dt>Insert menu</dt><dd><kbd>/</kbd></dd></div>
+            <div><dt>Headings</dt><dd><kbd>#</kbd><kbd>##</kbd><kbd>###</kbd><kbd>Space</kbd></dd></div>
+            <div><dt>Bulleted list</dt><dd><kbd>-</kbd><kbd>Space</kbd></dd></div>
+            <div><dt>Numbered list</dt><dd><kbd>1.</kbd><kbd>Space</kbd></dd></div>
+          </dl>
+        </section>
+      </div>
+    </div>
+  </dialog>
+
   <script src="/vendor/quill/quill.js"></script>
+  <script src="/js/icons.js"></script>
   <script src="/js/api.js"></script>
+  <script src="/js/ui.js"></script>
+  <script src="/js/palette.js"></script>
+  <script src="/js/editor-tools.js"></script>
   <script src="/js/editor.js"></script>
 </body>
 </html>

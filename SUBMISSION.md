@@ -47,8 +47,9 @@
 - Sign-up with email validation, password rules and password confirmation; a profile menu; confirmation popups for delete and sign out.
 - Server-side access control on every route.
 - Postgres persistence.
+- **Interface:** light and dark themes, document library with previews, search, sorting and grid or list layouts, starter templates, drag-and-drop import, a command palette, a `/` insert menu, document outline, word count, focus mode, and layouts for phones.
 - Stale-save conflict detection.
-- **Stretch:** real-time collaboration indicators (who's viewing or editing, with name and email on hover), live coloured cursors for each editor, version history with preview and restore, and export to Markdown and PDF.
+- **Stretch:** real-time collaboration indicators (who's viewing or editing, with name and email on hover), live coloured cursors for each editor, version history with preview and restore, and export to Markdown, plain text and PDF.
 - 40 automated tests.
 
 **Intentionally not built** (reasons in `ARCHITECTURE.md`)
@@ -62,4 +63,4 @@
 1. Live co-editing with Yjs over WebSockets (replacing polling and conflict prompts).
 2. Comments on text selections.
 3. A CI pipeline running unit and browser tests.
-4. Dashboard search.
+4. Full-text search across document contents.

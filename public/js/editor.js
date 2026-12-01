@@ -1,10 +1,13 @@
 (function () {
   'use strict';
-  const { get, post, patch, put, del, el, toast, formatDate, ApiError, mountProfileMenu } = window.DocFlow;
   const DocFlow = window.DocFlow;
+  const {
+    get, post, patch, put, del, el, icon, labelled, avatar, colorIndex, initials, toast, formatDate, formatRelative,
+    openMenu, copyText, confirmDialog, ApiError, mountProfileMenu, mountThemeToggle, registerCommands,
+  } = DocFlow;
 
   const AUTOSAVE_DELAY_MS = 1000;
-    const RETRY_DELAY_MS = 5000;
+  const RETRY_DELAY_MS = 5000;
 
   const docId = new URLSearchParams(window.location.search).get('id');
   if (!docId) {
@@ -18,13 +21,14 @@
   const roleBadge = document.getElementById('role-badge');
   const ownerLine = document.getElementById('owner-line');
   const shareBtn = document.getElementById('share-btn');
-  const exportBtn = document.getElementById('export-btn');
+  const toolbarRow = document.getElementById('toolbar-row');
   const conflictBanner = document.getElementById('conflict-banner');
 
   const state = {
     version: 0,
     role: null,
     title: '',
+    owner: null,
     dirty: false, // local changes not yet sent
     saving: false, // a save request is in flight
     conflict: false,
@@ -37,20 +41,18 @@
     placeholder: 'Start writing…',
     formats: ['header', 'bold', 'italic', 'underline', 'list'],
     modules: {
-      toolbar: [
-        [{ header: [1, 2, 3, false] }],
-        ['bold', 'italic', 'underline'],
-        [{ list: 'ordered' }, { list: 'bullet' }],
-        ['clean'],
-      ],
+      toolbar: '#toolbar',
       history: { userOnly: true },
     },
   });
   quill.disable();
+  const tools = DocFlow.setupEditorTools(quill);
 
-  function setStatus(text, kind = '') {
-    statusEl.textContent = text;
+  const STATUS_ICONS = { ok: 'check', pending: 'loader', error: 'alert' };
+  function setStatus(text, kind) {
+    statusEl.replaceChildren(icon(STATUS_ICONS[kind]), el('span', { text }));
     statusEl.className = `save-status ${kind}`;
+    statusEl.title = text;
   }
 
   function canEdit() {
@@ -61,6 +63,7 @@
     state.version = doc.version;
     state.role = doc.role;
     state.title = doc.title;
+    state.owner = doc.owner;
     document.title = `${doc.title} · DocFlow`;
     if (document.activeElement !== titleInput) titleInput.value = doc.title;
 
@@ -74,9 +77,8 @@
     roleBadge.className = `badge badge-${doc.role}`;
     ownerLine.textContent = doc.role === 'owner' ? '' : `Owned by ${doc.owner.name}`;
     shareBtn.hidden = doc.role !== 'owner';
-    exportBtn.href = `${docUrl}/export.md`;
     document.getElementById('readonly-banner').hidden = canEdit();
-    document.querySelector('.ql-toolbar').hidden = !canEdit();
+    toolbarRow.hidden = !canEdit();
     titleInput.disabled = !canEdit();
     if (canEdit()) quill.enable();
     else quill.disable();
@@ -87,11 +89,23 @@
     try {
       const { document: doc } = await get(docUrl);
       document.getElementById('loading').remove();
+      document.body.classList.remove('is-loading');
       applyDocument(doc, { initial: true });
       if (canEdit()) quill.focus();
+      // "Share" chosen from the dashboard menu lands here with ?share=1.
+      if (new URLSearchParams(window.location.search).has('share')) {
+        window.history.replaceState(null, '', `/editor?id=${encodeURIComponent(docId)}`);
+        if (doc.role === 'owner') openShare();
+      }
     } catch (err) {
-      document.getElementById('loading').textContent =
-        err.status === 404 ? 'Document not found, or you do not have access to it.' : err.message;
+      const missing = err.status === 404;
+      document.body.classList.add('has-error');
+      document.getElementById('loading').replaceChildren(
+        el('span', { class: 'state-art' }, [icon(missing ? 'lock' : 'alert')]),
+        el('h2', { text: missing ? 'Document not found' : 'Something went wrong' }),
+        el('p', { class: 'muted', text: missing ? 'Document not found, or you do not have access to it.' : err.message }),
+        el('a', { class: 'btn btn-primary', href: '/dashboard' }, labelled('arrowLeft', 'Back to documents')),
+      );
     }
   }
 
@@ -172,7 +186,6 @@
     }
   });
 
-  // ---- Pick up other people's saves while idle ------------------------------
   // ---- Presence heartbeat: who else is here, their cursors, and their saves ----
   // Polls every second while someone else is in the document, every 4 seconds when alone.
   const FAST_MS = 1000;
@@ -186,15 +199,12 @@
   let remoteUsers = [];
   const presenceEl = document.getElementById('presence');
 
-  function initials(name) {
-    return name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
-  }
   const describe = (p) => `${p.name}\n${p.email} · ${p.editing ? 'editing' : 'viewing'}`;
 
   function renderPresence(active) {
     presenceEl.replaceChildren(
       ...active.map((p) => el('span', {
-        class: `presence-avatar color-${p.user_id % 6}${p.editing ? ' is-editing' : ''}`,
+        class: `avatar presence-avatar color-${colorIndex(p.name)}${p.editing ? ' is-editing' : ''}`,
         'data-tooltip': describe(p), // custom hover card: name, email, viewing/editing
         'aria-label': `${p.name} (${p.email}) is ${p.editing ? 'editing' : 'viewing'}`,
         tabindex: '0',
@@ -224,7 +234,7 @@
     const nodes = [];
     for (const p of remoteUsers) {
       if (!p.cursor) continue;
-      const color = `color-${p.user_id % 6}`;
+      const color = `color-${colorIndex(p.name)}`;
       const start = Math.min(p.cursor.index, maxIndex);
       const end = Math.min(p.cursor.index + p.cursor.length, maxIndex);
       // Selection highlight, one rectangle per line it spans.
@@ -318,22 +328,36 @@
     }).catch(() => {});
   });
 
-  // ---- Export menu: Markdown download or PDF via the browser's print dialog ----
+  // ---- Export menu: Markdown, plain text, or PDF via the browser's print dialog ----
   const exportToggle = document.getElementById('export-toggle');
-  const exportMenu = document.getElementById('export-menu');
-  const setMenu = (open) => {
-    exportMenu.hidden = !open;
-    exportToggle.setAttribute('aria-expanded', String(open));
-  };
-  exportToggle.addEventListener('click', (e) => { e.stopPropagation(); setMenu(exportMenu.hidden); });
-  document.addEventListener('click', (e) => { if (!exportMenu.contains(e.target)) setMenu(false); });
-  document.getElementById('export-btn').addEventListener('click', () => setMenu(false));
-  document.getElementById('export-pdf').addEventListener('click', () => {
-    setMenu(false);
+  const fileName = () => state.title.replace(/[^\p{L}\p{N} _-]+/gu, '').trim().replace(/\s+/g, '-').slice(0, 80) || 'document';
+
+  function download(href, name) {
+    const a = el('a', { href, download: name });
+    document.body.append(a);
+    a.click();
+    a.remove();
+  }
+  async function exportMarkdown() {
+    if (state.dirty) await save(); // the server renders the saved copy
+    download(`${docUrl}/export.md`, '');
+  }
+  function exportText() {
+    const url = URL.createObjectURL(new Blob([quill.getText()], { type: 'text/plain;charset=utf-8' }));
+    download(url, `${fileName()}.txt`);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  function exportPdf() {
     document.title = state.title; // browsers use the page title as the default PDF file name
     window.addEventListener('afterprint', () => { document.title = `${state.title} · DocFlow`; }, { once: true });
     window.print(); // print stylesheet hides the app chrome; choose "Save as PDF" as the destination
-  });
+  }
+  const EXPORTS = [
+    { label: 'Markdown (.md)', icon: 'fileText', onSelect: exportMarkdown },
+    { label: 'Plain text (.txt)', icon: 'file', onSelect: exportText },
+    { label: 'PDF (print / save as PDF)', icon: 'printer', onSelect: exportPdf },
+  ];
+  exportToggle.addEventListener('click', () => openMenu(exportToggle, EXPORTS, { label: 'Export' }));
 
   // ---- Version history ----
   const historyDialog = document.getElementById('history-dialog');
@@ -348,8 +372,11 @@
   let currentVersionNumber = 0;
   const KIND_LABEL = { created: 'Created', imported: 'Imported from file', edited: 'Edited', restored: 'Restored an earlier version' };
 
-  async function selectVersion(item, li) {
-    historyList.querySelectorAll('li').forEach((n) => n.classList.toggle('selected', n === li));
+  async function selectVersion(item, button) {
+    historyList.querySelectorAll('.history-item').forEach((n) => {
+      n.classList.toggle('selected', n === button);
+      n.setAttribute('aria-pressed', String(n === button));
+    });
     historyLabel.textContent = 'Loading…';
     try {
       const { version } = await get(`${docUrl}/versions/${item.id}`);
@@ -380,16 +407,19 @@
         return;
       }
       historyList.replaceChildren(...versions.map((v) => {
-        const li = el('li', { class: 'history-item', tabindex: '0' }, [
-          el('div', { class: 'history-when', text: formatDate(v.updated_at) }),
-          el('div', { class: 'muted small', text: `${KIND_LABEL[v.kind]} · ${v.author_name || 'former user'}` }),
-          v.version === current ? el('span', { class: 'badge badge-owner', text: 'Current' }) : null,
+        const author = v.author_name || 'Former user';
+        const button = el('button', { type: 'button', class: 'history-item', 'aria-pressed': 'false' }, [
+          avatar(author, 'avatar-sm'),
+          el('span', { class: 'history-text' }, [
+            el('span', { class: 'history-when', text: formatDate(v.updated_at), title: formatRelative(v.updated_at) }),
+            el('span', { class: 'muted small', text: `${KIND_LABEL[v.kind]} · ${author}` }),
+            v.version === current ? el('span', { class: 'badge badge-owner', text: 'Current' }) : null,
+          ]),
         ]);
-        li.addEventListener('click', () => selectVersion(v, li));
-        li.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectVersion(v, li); } });
-        return li;
+        button.addEventListener('click', () => selectVersion(v, button));
+        return el('li', {}, [button]);
       }));
-      historyList.querySelector('li').click();
+      historyList.querySelector('.history-item').click();
     } catch (err) {
       historyList.replaceChildren(el('li', { class: 'empty', text: err.message }));
     }
@@ -397,7 +427,7 @@
 
   restoreBtn.addEventListener('click', async () => {
     if (!selectedVersion) return;
-    const ok = await DocFlow.confirmDialog({
+    const ok = await confirmDialog({
       title: 'Restore this version?',
       message: `The document will be replaced with the version from ${formatDate(selectedVersion.updated_at)}. The current content stays in the history, so you can switch back.`,
       confirmText: 'Restore',
@@ -408,13 +438,12 @@
       historyDialog.close();
       const { document: doc } = await get(docUrl);
       applyDocument(doc);
-      toast(`Restored the version from ${formatDate(selectedVersion.updated_at)}.`);
+      toast(`Restored the version from ${formatDate(selectedVersion.updated_at)}.`, 'success');
     } catch (err) {
       historyLabel.textContent = err.message;
     }
   });
   document.getElementById('history-btn').addEventListener('click', openHistory);
-  document.getElementById('history-close').addEventListener('click', () => historyDialog.close());
 
   // ---- Rename ----------------------------------------------------------------
   async function commitTitle() {
@@ -429,7 +458,7 @@
       state.title = saved.title;
       titleInput.value = saved.title;
       document.title = `${saved.title} · DocFlow`;
-      toast('Renamed.');
+      toast('Renamed.', 'success');
     } catch (err) {
       titleInput.value = state.title;
       toast(err.message, 'error');
@@ -455,46 +484,51 @@
     el2._t = setTimeout(() => { el2.textContent = ''; }, 3000);
   };
 
+  function person(name, email, controls) {
+    return el('li', { class: 'share-item' }, [
+      avatar(name),
+      el('div', { class: 'share-person' }, [el('strong', { text: name }), el('div', { class: 'muted small', text: email })]),
+      ...controls,
+    ]);
+  }
+
   function renderShares(shares) {
-    if (!shares.length) {
-      shareList.replaceChildren(el('li', { class: 'empty', text: 'Only you can access this document.' }));
-      return;
+    const { owner } = state;
+    const rows = [person(owner.name, owner.email, [el('span', { class: 'badge badge-owner', text: 'Owner' })])];
+    for (const s of shares) {
+      const select = el('select', {
+        class: 'select',
+        'aria-label': `Role for ${s.email}`,
+        onchange: async () => {
+          try {
+            renderShares((await put(`${docUrl}/shares`, { email: s.email, role: select.value })).shares);
+            shareStatus(`${s.name} is now ${select.value === 'editor' ? 'an editor' : 'a viewer'}.`);
+          } catch (err) {
+            shareError.textContent = err.message;
+          }
+        },
+      }, [
+        el('option', { value: 'editor', text: 'Can edit', selected: s.role === 'editor' }),
+        el('option', { value: 'viewer', text: 'View only', selected: s.role === 'viewer' }),
+      ]);
+      const removeBtn = el('button', {
+        type: 'button',
+        class: 'icon-btn share-remove',
+        'aria-label': `Remove ${s.name}`,
+        title: 'Remove access',
+        onclick: async () => {
+          try {
+            renderShares((await del(`${docUrl}/shares/${s.user_id}`)).shares);
+            shareStatus(`Removed ${s.name}.`);
+          } catch (err) {
+            shareError.textContent = err.message;
+          }
+        },
+      }, [icon('trash')]);
+      rows.push(person(s.name, s.email, [select, removeBtn]));
     }
-    shareList.replaceChildren(
-      ...shares.map((s) => {
-        const select = el('select', {
-          'aria-label': `Role for ${s.email}`,
-          onchange: async () => {
-            try {
-              renderShares((await put(`${docUrl}/shares`, { email: s.email, role: select.value })).shares);
-              shareStatus(`${s.name} is now ${select.value === 'editor' ? 'an editor' : 'a viewer'}.`);
-            } catch (err) {
-              shareError.textContent = err.message;
-            }
-          },
-        }, [
-          el('option', { value: 'editor', text: 'Can edit', selected: s.role === 'editor' }),
-          el('option', { value: 'viewer', text: 'View only', selected: s.role === 'viewer' }),
-        ]);
-        return el('li', { class: 'share-item' }, [
-          el('div', {}, [el('strong', { text: s.name }), el('div', { class: 'muted small', text: s.email })]),
-          select,
-          el('button', {
-            type: 'button',
-            class: 'btn btn-ghost btn-small danger',
-            text: 'Remove',
-            onclick: async () => {
-              try {
-                renderShares((await del(`${docUrl}/shares/${s.user_id}`)).shares);
-                shareStatus(`Removed ${s.name}.`);
-              } catch (err) {
-                shareError.textContent = err.message;
-              }
-            },
-          }),
-        ]);
-      })
-    );
+    if (!shares.length) rows.push(el('li', { class: 'share-empty', text: 'No one else has been added yet.' }));
+    shareList.replaceChildren(...rows);
   }
 
   // ---- General access ("Anyone with the link") ----
@@ -507,6 +541,9 @@
     linkScope.value = access ? 'link' : 'restricted';
     linkRole.hidden = !access;
     if (access) linkRole.value = access;
+    const badge = document.getElementById('link-icon');
+    badge.replaceChildren(icon(access ? 'globe' : 'lock'));
+    badge.classList.toggle('is-open', Boolean(access));
     linkHelp.textContent = access
       ? `Anyone with the link who is signed in to DocFlow ${access === 'editor' ? 'can edit' : 'can view'} this document.`
       : 'Only people added above can open this document.';
@@ -532,19 +569,19 @@
   linkRole.addEventListener('change', saveLinkAccess);
 
   const copyBtn = document.getElementById('copy-link');
+  const copyLabel = copyBtn.querySelector('.label');
   copyBtn.addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(docLink);
-      copyBtn.textContent = 'Link copied ✓';
-      setTimeout(() => { copyBtn.textContent = 'Copy link'; }, 2000);
-    } catch {
-      window.prompt('Copy this link:', docLink);
-    }
+    if (!(await copyText(docLink))) return;
+    copyLabel.textContent = 'Link copied ✓';
+    setTimeout(() => { copyLabel.textContent = 'Copy link'; }, 2000);
   });
 
-  shareBtn.addEventListener('click', async () => {
+  async function openShare() {
     shareError.textContent = '';
     shareForm.reset();
+    document.getElementById('share-title').textContent = `Share “${state.title}”`;
+    shareList.replaceChildren(el('li', { class: 'share-empty', text: 'Loading…' }));
+    renderLinkAccess(null);
     dialog.showModal();
     try {
       const res = await get(`${docUrl}/shares`);
@@ -553,8 +590,13 @@
     } catch (err) {
       shareError.textContent = err.message;
     }
+  }
+  shareBtn.addEventListener('click', openShare);
+
+  // Close buttons for the dialogs declared in editor.html.
+  document.querySelectorAll('dialog [data-close]').forEach((button) => {
+    button.addEventListener('click', () => button.closest('dialog').close());
   });
-  document.getElementById('share-close').addEventListener('click', () => dialog.close());
 
   shareForm.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -577,6 +619,24 @@
     }
   });
 
+  // ---- Command palette entries for this document -------------------------------
+  const backCommand = { group: 'Go to', label: 'Back to documents', icon: 'home', run: () => window.location.assign('/dashboard') };
+  registerCommands(() => {
+    if (!state.role) return [backCommand];
+    return [
+      state.role === 'owner' ? { group: 'Document', label: 'Share document', icon: 'userPlus', keywords: 'invite access link', run: openShare } : null,
+      { group: 'Document', label: 'Version history', icon: 'history', keywords: 'restore revisions', run: openHistory },
+      canEdit() ? { group: 'Document', label: 'Rename document', icon: 'edit', keywords: 'title', run: () => { titleInput.focus(); titleInput.select(); } } : null,
+      canEdit() ? { group: 'Document', label: 'Save now', icon: 'cloud', hint: `${DocFlow.modKey}+S`, run: save } : null,
+      ...EXPORTS.map((e) => ({ group: 'Export', label: `Export as ${e.label}`, icon: e.icon, keywords: 'download', run: e.onSelect })),
+      { group: 'View', label: 'Toggle outline', icon: 'outline', keywords: 'headings contents', run: tools.toggleOutline },
+      { group: 'View', label: 'Toggle focus mode', icon: 'maximize', keywords: 'distraction zen', run: tools.toggleFocusMode },
+      { group: 'View', label: 'Keyboard shortcuts', icon: 'keyboard', keywords: 'help', run: tools.showShortcuts },
+      backCommand,
+    ].filter(Boolean);
+  });
+
+  mountThemeToggle(document.getElementById('theme-slot'));
   get('/api/auth/me').then(({ user }) => mountProfileMenu(document.getElementById('profile'), user)).catch(() => {});
   load();
 })();

@@ -4,6 +4,12 @@ DocFlow is a small full-stack document editor inspired by Google Docs, built for
 
 **Live app:** `https://docflow-3qfe.onrender.com`. The free tier sleeps when idle, so the first load can take about 50 seconds.
 
+| Dashboard | Editor with live cursors |
+|---|---|
+| ![Dashboard with document previews and templates](docs/screenshots/01-dashboard.png) | ![Editor showing a collaborator's cursor](docs/screenshots/12-live-cursors.png) |
+| **Command palette** | **Dark mode** |
+| ![Command palette](docs/screenshots/14-command-palette.png) | ![Dashboard in dark mode](docs/screenshots/16-dark-mode.png) |
+
 ## Demo accounts
 
 All three accounts use the password **`Password123!`**. On the sign-in page, clicking a demo account fills in the form; you then press **Sign in**.
@@ -16,9 +22,22 @@ All three accounts use the password **`Password123!`**. On the sign-in page, cli
 
 To test the no-access case, use any document that hasn't been shared (for example a new one Alice creates), or register a new account.
 
+## Interface
+
+The frontend is plain HTML, CSS and JavaScript with no framework and no build step.
+
+- **Design system:** colour, radius and shadow tokens with **light, dark and system** themes, applied before first paint. The Inter font is self-hosted.
+- **Document library:** grid or list layout, thumbnails rendered from each document's content, instant search (press `/`), sorting, filters, and a per-document actions menu.
+- **Templates:** start from *Meeting notes*, *Project brief* or *Weekly update*.
+- **Drag and drop:** drop one or more files anywhere on the dashboard to import them.
+- **Command palette:** `Ctrl/Cmd+K` searches documents and runs actions from any signed-in page.
+- **Writing tools:** a `/` insert menu, Markdown shortcuts (`#`, `##`, `###`, `-`, `1.`), a live document outline, word count and reading time, focus mode, and a shortcuts reference (`Ctrl/Cmd+/`).
+- **States:** loading skeletons, empty states, toasts, and a clear "document not found" screen.
+- **Responsive and accessible:** works down to 320 px wide, keyboard-navigable menus and palette, visible focus rings, and reduced-motion support.
+
 ## What works end to end
 
-- **Documents:** create, rename (click the title), edit in the browser, autosave, reopen, and delete (owner only).
+- **Documents:** create, rename (click the title, or use the dashboard menu), edit in the browser, autosave, reopen, and delete (owner only).
 - **Rich text:** bold, italic, underline, headings H1–H3, numbered and bulleted lists, and clear formatting. Shortcuts: Ctrl/Cmd+B, I and U, and Ctrl/Cmd+S to save immediately.
 - **File import:** upload **`.txt`, `.md` or `.docx`** (max 2 MB). Each file becomes a new editable document, with headings, bold, italic, underline and lists preserved. Other file types are rejected, both in the UI and on the server.
 - **Sharing:** the owner shares by email as **Can edit** or **View only**, can change a role, and can remove access. The dashboard separates **My documents** from **Shared with me**, and each document shows a role badge.
@@ -33,7 +52,7 @@ To test the no-access case, use any document that hasn't been shared (for exampl
   - **Real-time collaboration indicators:** avatars show who else has the document open, and "Bob is editing…" appears while someone types. Hovering an avatar shows the person's name, email, and whether they're viewing or editing.
   - **Live cursors:** each editor's cursor and text selection appears in their own colour with a name flag, for everyone viewing the document. Viewers don't show a cursor. While others are present, cursors and saved changes update about once a second.
   - **Version history:** the **History** button lists versions with author and time. You can preview any version and restore it (editors and owners). A restore is added as a new version, so nothing is lost.
-  - **Export:** **Markdown** download or **PDF** (opens the print dialog; choose "Save as PDF").
+  - **Export:** **Markdown** or **plain text** download, or **PDF** (opens the print dialog; choose "Save as PDF").
 
 ## Run locally
 
@@ -85,7 +104,13 @@ src/
   validate.js      input validation helpers
   routes/auth.js   login, register, logout, session
   routes/docs.js   documents, import, export, sharing
-public/            static frontend (no build step): sign-in, dashboard, editor
+public/            static frontend (no build step)
+  *.html           sign-in, dashboard, editor
+  css/base.css     design tokens, themes and shared components (plus one file per page)
+  js/ui.js         toasts, dialogs, menus, avatars, profile
+  js/palette.js    command palette
+  js/editor.js     saving, presence, sharing, history, export
+  js/editor-tools.js  outline, "/" menu, shortcuts, focus mode, word count
 test/              node:test + supertest suites
 docs/screenshots/  screenshots of the main flows
 ```

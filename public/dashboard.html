@@ -4,39 +4,95 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>DocFlow · Documents</title>
-  <link rel="stylesheet" href="/css/styles.css" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <script src="/js/theme.js"></script>
+  <link rel="stylesheet" href="/css/base.css" />
+  <link rel="stylesheet" href="/css/dashboard.css" />
 </head>
-<body>
-  <header class="topbar">
-    <a class="brand" href="/dashboard"><span class="brand-mark">D</span> DocFlow</a>
-    <div class="topbar-right">
-      <button class="btn btn-ghost" id="logout">Sign out</button>
-      <div id="profile"></div>
-    </div>
-  </header>
+<body class="app">
+  <a class="skip-link" href="#content">Skip to documents</a>
 
-  <main class="container">
-    <section class="actions-row">
-      <button class="btn btn-primary" id="new-doc">+ New document</button>
-      <label class="btn btn-secondary file-btn">
-        Import file
+  <aside class="sidebar" id="sidebar" aria-label="Sidebar">
+    <a class="brand" href="/dashboard"><img src="/favicon.svg" alt="" /> DocFlow</a>
+
+    <div class="side-actions">
+      <button type="button" class="btn btn-primary btn-lg btn-block" id="new-doc"><span data-icon="plus"></span><span>New document</span></button>
+      <label class="btn btn-secondary btn-block file-btn">
+        <span data-icon="upload"></span><span>Import file</span>
         <input type="file" id="import-input" accept=".txt,.md,.markdown,.docx" />
       </label>
-      <span class="muted small">Import supports <strong>.txt</strong>, <strong>.md</strong> and <strong>.docx</strong> (max 2 MB). Each file becomes a new editable document.</span>
-    </section>
+    </div>
 
-    <section class="doc-section">
-      <h2>My documents</h2>
-      <ul class="doc-list" id="owned-list" aria-live="polite"></ul>
-    </section>
+    <nav class="side-nav" aria-label="Filter documents">
+      <button type="button" data-filter="all" aria-current="page"><span data-icon="home"></span><span>All documents</span><span class="count" data-count="all"></span></button>
+      <button type="button" data-filter="owned"><span data-icon="user"></span><span>My documents</span><span class="count" data-count="owned"></span></button>
+      <button type="button" data-filter="shared"><span data-icon="users"></span><span>Shared with me</span><span class="count" data-count="shared"></span></button>
+    </nav>
 
-    <section class="doc-section">
-      <h2>Shared with me</h2>
-      <ul class="doc-list" id="shared-list" aria-live="polite"></ul>
-    </section>
-  </main>
+    <div class="side-tip">
+      <span data-icon="upload"></span>
+      <p><strong>Drag and drop</strong> files anywhere to import them.</p>
+      <p class="muted">.txt, .md or .docx, up to 2 MB</p>
+    </div>
+  </aside>
+  <div class="scrim" id="scrim" hidden></div>
 
+  <div class="app-main">
+    <header class="appbar">
+      <button type="button" class="icon-btn menu-toggle" id="menu-toggle" aria-label="Open sidebar" aria-controls="sidebar" aria-expanded="false"><span data-icon="menu"></span></button>
+      <div class="search">
+        <span data-icon="search"></span>
+        <input type="search" id="search" placeholder="Search documents" aria-label="Search documents" autocomplete="off" />
+        <kbd class="search-key">/</kbd>
+      </div>
+      <div class="appbar-right">
+        <button type="button" class="btn btn-secondary palette-button" data-open-palette>
+          <span data-icon="command"></span><span class="label">Commands</span><span class="keys"><kbd data-mod>Ctrl</kbd><kbd>K</kbd></span>
+        </button>
+        <div id="theme-slot"></div>
+        <div id="profile"></div>
+      </div>
+    </header>
+
+    <main class="content" id="content" tabindex="-1">
+      <section class="welcome">
+        <h1 id="greeting">Your documents</h1>
+        <p class="muted" id="summary">&nbsp;</p>
+      </section>
+
+      <section class="starters" aria-labelledby="starters-title">
+        <h2 class="eyebrow" id="starters-title">Start something new</h2>
+        <div class="starter-list" id="starters"></div>
+      </section>
+
+      <div class="library-bar">
+        <h2 id="library-title">All documents</h2>
+        <div class="library-controls">
+          <button type="button" class="btn btn-ghost btn-small" id="sort-btn" aria-haspopup="menu" aria-expanded="false"></button>
+          <div class="segmented view-toggle" role="group" aria-label="Layout">
+            <button type="button" data-view="grid" aria-label="Grid view" title="Grid view" aria-pressed="true"><span data-icon="grid"></span></button>
+            <button type="button" data-view="list" aria-label="List view" title="List view" aria-pressed="false"><span data-icon="list"></span></button>
+          </div>
+        </div>
+      </div>
+
+      <div id="library" data-view="grid" aria-live="polite" aria-busy="true"></div>
+    </main>
+  </div>
+
+  <div class="drop-overlay" id="drop-overlay" hidden>
+    <div class="drop-card">
+      <span data-icon="upload"></span>
+      <h2>Drop to import</h2>
+      <p class="muted">.txt, .md or .docx, up to 2 MB each</p>
+    </div>
+  </div>
+
+  <script src="/js/icons.js"></script>
   <script src="/js/api.js"></script>
+  <script src="/js/ui.js"></script>
+  <script src="/js/palette.js"></script>
+  <script src="/js/templates.js"></script>
   <script src="/js/dashboard.js"></script>
 </body>
 </html>

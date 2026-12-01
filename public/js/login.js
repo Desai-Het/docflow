@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const { post, get } = window.DocFlow;
+  const { post, get, icon, mountThemeToggle } = window.DocFlow;
   const loginForm = document.getElementById('login-form');
   const registerForm = document.getElementById('register-form');
 
@@ -29,7 +29,21 @@
     registerForm.hidden = !showRegister;
     document.getElementById('login-error').textContent = '';
     document.getElementById('register-error').textContent = '';
+    document.title = `DocFlow · ${showRegister ? 'Create account' : 'Sign in'}`;
+    (showRegister ? registerForm.elements.name : loginForm.email).focus();
   }
+  mountThemeToggle(document.getElementById('theme-slot'));
+
+  document.querySelectorAll('.password-toggle').forEach((button) => {
+    button.addEventListener('click', () => {
+      const input = button.previousElementSibling;
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      button.setAttribute('aria-pressed', String(show));
+      button.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+      button.replaceChildren(icon(show ? 'eyeOff' : 'eye'));
+    });
+  });
   document.getElementById('show-register').addEventListener('click', (e) => { e.preventDefault(); toggle(true); });
   document.getElementById('show-login').addEventListener('click', (e) => { e.preventDefault(); toggle(false); });
 
@@ -39,7 +53,11 @@
       toggle(false);
       loginForm.email.value = btn.dataset.email;
       loginForm.password.value = 'Password123!';
-      document.querySelectorAll('.demo-btn').forEach((b) => b.classList.toggle('selected', b === btn));
+      document.querySelectorAll('.demo-btn').forEach((b) => {
+        b.classList.toggle('selected', b === btn);
+        b.setAttribute('aria-pressed', String(b === btn));
+      });
+      document.getElementById('login-error').textContent = '';
       loginForm.querySelector('button[type=submit]').focus();
     });
   });
@@ -58,13 +76,16 @@
   function checkPassword() {
     const v = registerForm.password.value;
     let allOk = true;
+    let passed = 0;
     for (const [rule, test] of Object.entries(PW_RULES)) {
       const ok = test(v);
       allOk = allOk && ok;
+      if (ok) passed += 1;
       const li = document.querySelector(`#pw-rules [data-rule="${rule}"]`);
       li.classList.toggle('ok', ok);
       li.classList.toggle('bad', !ok && v.length > 0);
     }
+    document.getElementById('pw-strength').dataset.score = v ? passed : 0;
     return allOk;
   }
   function checkConfirm(show) {
@@ -83,16 +104,21 @@
 
   async function submit(form, errorEl, url, body) {
     const button = form.querySelector('button[type=submit]');
-    button.disabled = true;
+    const busy = (on) => {
+      button.disabled = on;
+      button.classList.toggle('is-loading', on);
+    };
+    busy(true);
     try {
       await post(url, body);
-      window.location.replace(nextUrl);
+      window.location.replace(nextUrl); // keep the spinner while the next page loads
     } catch (err) {
       errorEl.textContent = err.message;
-    } finally {
-      button.disabled = false;
+      busy(false);
     }
   }
+
+  window.addEventListener('pageshow', (e) => { if (e.persisted) window.location.reload(); });
 
   loginForm.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -108,7 +134,7 @@
   registerForm.addEventListener('submit', (e) => {
     e.preventDefault();
     const errorEl = document.getElementById('register-error');
-    const name = registerForm.name.value.trim();
+    const name = registerForm.elements.name.value.trim();
     const email = registerForm.email.value.trim();
     const password = registerForm.password.value;
     const confirmPassword = registerForm.confirmPassword.value;
